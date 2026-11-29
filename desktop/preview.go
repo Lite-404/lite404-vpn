@@ -69,13 +69,36 @@ func startConfiguredInstance(config []byte, s *Settings) (*boxcore.Instance, err
 	if err != nil {
 		return nil, fmt.Errorf("конфиг сервера: %w", err)
 	}
-	if s.NetworkMode != "tun" {
+	if s.NetworkMode == "tun" {
+		converted, err = useTunBootstrapDNS(converted)
+	} else {
 		converted, err = applyProcessRouting(converted, s.AppMode, s.SelectedApps)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return boxcore.Start(converted, nil)
+}
+
+// The core must resolve the VPN server before the TUN can send DNS through it.
+// Plain port 53 would be caught by TUN DNS interception on Windows.
+func useTunBootstrapDNS(config []byte) ([]byte, error) {
+	var root obj
+	if err := json.Unmarshal(config, &root); err != nil {
+		return nil, err
+	}
+	dns, _ := root["dns"].(map[string]any)
+	servers, _ := dns["servers"].([]any)
+	for _, entry := range servers {
+		server, _ := entry.(map[string]any)
+		if server["tag"] == "dns-direct" {
+			server["type"] = "https"
+			server["server_port"] = 443
+			server["path"] = "/dns-query"
+			break
+		}
+	}
+	return json.Marshal(root)
 }
 
 func applyProcessRouting(config []byte, mode string, selected []string) ([]byte, error) {

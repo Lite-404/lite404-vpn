@@ -79,8 +79,8 @@ func loadSettings() *Settings {
 	if s.AppMode != "exclude" && s.AppMode != "include" {
 		s.AppMode = "all"
 	}
-	if s.NetworkMode != "tun" {
-		s.NetworkMode = "proxy"
+	if s.NetworkMode != "proxy" {
+		s.NetworkMode = "tun"
 	}
 	return s
 }

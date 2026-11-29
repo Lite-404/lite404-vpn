@@ -71,7 +71,7 @@ func buildTunConfig(job tunJob) ([]byte, error) {
 	if runtime.GOOS == "darwin" {
 		name = "utun404"
 	}
-	inbound := obj{"type": "tun", "tag": "tun", "interface_name": name, "address": []string{"172.31.254.1/30", "fdfe:404:404::1/126"}, "mtu": 1500, "auto_route": true, "strict_route": true, "stack": "gvisor", "dns_mode": "hijack"}
+	inbound := obj{"type": "tun", "tag": "tun", "interface_name": name, "address": []string{"172.31.254.1/30", "fdfe:404:404::1/126"}, "mtu": 1500, "auto_route": true, "strict_route": true, "stack": "mixed", "dns_mode": "hijack"}
 	if job.LanDirect {
 		inbound["route_exclude_address"] = privateCIDRs
 	}
@@ -90,7 +90,19 @@ func buildTunConfig(job tunJob) ([]byte, error) {
 		}
 		rules = append(rules, rule)
 	}
-	root := obj{"log": obj{"disabled": true}, "inbounds": []any{inbound}, "outbounds": []any{obj{"type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": socksPort, "version": "5"}, obj{"type": "direct", "tag": "direct"}}, "route": obj{"auto_detect_interface": true, "find_process": true, "rules": rules, "final": "proxy"}, "dns": obj{"servers": []any{obj{"type": "https", "tag": "dns", "server": "1.1.1.1", "server_port": 443, "path": "/dns-query", "detour": "direct"}}, "final": "dns", "strategy": "ipv4_only"}}
+	root := obj{
+		"log":      obj{"disabled": true},
+		"inbounds": []any{inbound},
+		"outbounds": []any{
+			obj{"type": "socks", "tag": "proxy", "server": "127.0.0.1", "server_port": socksPort, "version": "5"},
+			obj{"type": "direct", "tag": "direct"},
+		},
+		"route": obj{"auto_detect_interface": true, "find_process": true, "rules": rules, "final": "proxy"},
+		"dns": obj{
+			"servers": []any{obj{"type": "https", "tag": "dns", "server": "1.1.1.1", "server_port": 443, "path": "/dns-query", "detour": "proxy"}},
+			"final":   "dns", "strategy": "prefer_ipv4",
+		},
+	}
 	data, err := json.Marshal(root)
 	if err == nil {
 		err = boxcore.Check(data)

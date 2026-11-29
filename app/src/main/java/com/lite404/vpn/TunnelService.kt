@@ -60,7 +60,7 @@ class TunnelService : Service() {
             // Система убила процесс во сне и перезапустила службу. Как в оригинальном WDTT — поднимаем
             // туннель снова, но только если пользователь не выключал WDTT и не переключился на обычный VPN.
             // startForeground — первым делом: без него Android роняет приложение через несколько секунд.
-            val wanted = Prefs(this).desiredMode == "wdtt"
+            val wanted = Prefs(this).desiredMode == "wdtt" && android.net.VpnService.prepare(this) == null
             if (!startPersistentForeground(createNotification(tr("Восстановление соединения...")))) {
                 stopTunnel()
                 return START_NOT_STICKY
@@ -211,6 +211,7 @@ class TunnelService : Service() {
     }
 
     private fun onNetworkAvailable(network: Network) {
+        VpnJournal.network(this, VpnMode.WDTT, "available", network)
         val wasLost = lostNetwork != null
         val previous = lastNetwork
         currentNetwork = network
@@ -253,6 +254,7 @@ class TunnelService : Service() {
 
     private fun onNetworkLost(network: Network) {
         if (network != currentNetwork) return
+        VpnJournal.network(this, VpnMode.WDTT, "lost", network)
         currentNetwork = null
         TunnelManager.underlyingNetworkHandle = null
         lostNetwork = network

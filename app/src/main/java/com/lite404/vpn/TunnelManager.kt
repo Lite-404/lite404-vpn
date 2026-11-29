@@ -716,6 +716,10 @@ object TunnelManager {
                 }
             } finally {
                 if (process === proc) {
+                    val exitCode = runCatching { proc.exitValue() }.getOrNull()
+                    lastContext?.let {
+                        VpnJournal.record(it, VpnMode.WDTT, "transport: output closed · exit=$exitCode · network=$networkAvailable · workers=${activeWorkers.value} · starting=${starting.value}")
+                    }
                     process = null
                     // клиент завершился сам (не по кнопке и не на перезапуске) — поднимаем снова,
                     // но не чаще 5 раз в минуту, иначе честно останавливаемся
@@ -740,6 +744,12 @@ object TunnelManager {
             startStopMutex.lock()
             try {
                 if (process !== proc || stopRequested || paused.value) return@launch
+                val context = lastContext ?: return@launch
+                if (android.net.VpnService.prepare(context) != null) {
+                    VpnJournal.record(context, VpnMode.WDTT, "service: VPN ownership lost; stopping WDTT")
+                    WdttController.stop(context)
+                    return@launch
+                }
                 val helper = wgHelper ?: return@launch
                 wireGuardReady.value = false
                 helper.startTunnel(config)

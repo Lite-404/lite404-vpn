@@ -54,53 +54,6 @@ object Connection {
     private var wdttTestedSession = false
     private var wdttZeroSince = 0L
     private const val WDTT_FLAP_MS = 8_000L
-    private var primaryWasRunning = false
-    private var primaryRecoveryAt = 0L
-    private var primaryRecoveryAttempts = 0
-    private var primaryHealthySince = 0L
-    private var primaryRecoveryError: String? = null
-
-    private fun recoverPrimary(app: Context, actual: String, routed: Boolean): Boolean {
-        if (routed || Prefs(app).desiredMode != "xray" || VpnService.prepare(app) != null) {
-            primaryWasRunning = false
-            primaryRecoveryAttempts = 0
-            primaryHealthySince = 0L
-            primaryRecoveryError = null
-            return false
-        }
-        val now = SystemClock.elapsedRealtime()
-        if (actual == "running") {
-            primaryWasRunning = true
-            primaryRecoveryError = null
-            if (primaryHealthySince == 0L) primaryHealthySince = now
-            if (now - primaryHealthySince > 60_000) primaryRecoveryAttempts = 0
-            return false
-        }
-        primaryHealthySince = 0L
-        // A cold launch must respect connectOnOpen=false. Only recover a
-        // connection that this still-alive main process actually observed up.
-        if (!primaryWasRunning || actual != "stopped") return false
-        if (now >= primaryRecoveryAt) {
-            if (primaryRecoveryAttempts >= 4) {
-                primaryWasRunning = false
-                primaryRecoveryError = tr("Процесс VPN несколько раз остановился. Подключитесь снова; подробности — в журнале")
-                return false
-            }
-            primaryRecoveryAttempts++
-            primaryRecoveryAt = now + (2_000L shl (primaryRecoveryAttempts - 1)).coerceAtMost(30_000)
-            try {
-                if (!XrayVpnService.resumeSaved(app)) {
-                    primaryWasRunning = false
-                    return false // explicit Stop/revocation removed the checkpoint
-                }
-                VpnJournal.record(app, VpnMode.XRAY, "VPN: восстановление отдельного процесса · попытка $primaryRecoveryAttempts")
-            } catch (e: Exception) {
-                VpnJournal.record(app, VpnMode.XRAY, "VPN: система отложила восстановление · ${e.javaClass.simpleName}")
-            }
-        }
-        return true
-    }
-
     /** Запустить слежение за службами (вызывается экраном; повторный вызов ничего не делает). */
     fun attach(ctx: Context) {
         if (monitor?.isActive == true) return
@@ -122,10 +75,6 @@ object Connection {
         cachedGeoOnly: Boolean = false, notice: (String) -> Unit = {}
     ) =
         run(ctx, ConnState(VpnMode.XRAY, Phase.CONNECTING)) { app ->
-        primaryWasRunning = false
-        primaryRecoveryAttempts = 0
-        primaryRecoveryAt = 0L
-        primaryRecoveryError = null
         VpnNotifications.clearPaused(app)
         val prefs = Prefs(app)
         val user = prefs.userLists()
@@ -257,11 +206,14 @@ object Connection {
         val xray = XrayVpnService.state(app)
         val routed = XrayVpnService.mode(app) == VpnMode.WDTT &&
             (WdttRouter.enabled || xray == "running" || xray == "connecting")
-        val primaryRecovering = recoverPrimary(app, xray, routed)
         val wdttRunning = TunnelManager.running.value
         val wdttStarting = TunnelManager.starting.value
         val workers = TunnelManager.activeWorkers.value
         val prev = _state.value
+        if (prev.mode == VpnMode.XRAY && prev.phase == Phase.ON && xray == "stopped") {
+            VpnJournal.record(app, VpnMode.XRAY, "core: serving process disappeared · desired=${Prefs(app).desiredMode}")
+            VpnJournal.recordCoreExit(app)
+        }
         // Туннель был подключён, а потоки на миг пропали (переподключается поток, сменился TURN) —
         // кнопку не перекрашиваем в «подключение», пока потоков нет меньше WDTT_FLAP_MS.
         val now = System.currentTimeMillis()
@@ -272,7 +224,6 @@ object Connection {
         val next = when {
             !routed && xray == "running" -> ConnState(VpnMode.XRAY, Phase.ON, test = xrayTest(app))
             !routed && xray == "connecting" -> ConnState(VpnMode.XRAY, Phase.CONNECTING)
-            primaryRecovering -> ConnState(VpnMode.XRAY, Phase.CONNECTING)
             wdttRunning && workers > 0 && TunnelManager.wireGuardReady.value ->
                 ConnState(VpnMode.WDTT, Phase.ON, error = TunnelManager.switchError.value,
                     errorMode = VpnMode.WDTT.takeIf { TunnelManager.switchError.value != null },
@@ -280,7 +231,6 @@ object Connection {
             wdttBlip -> prev
             wdttRunning || wdttStarting || TunnelManager.paused.value -> ConnState(VpnMode.WDTT, Phase.CONNECTING, test = prev.test.takeIf { prev.mode == VpnMode.WDTT })
             xray.startsWith("error:") -> ConnState(error = xray.removePrefix("error:"), errorMode = if (routed) VpnMode.WDTT else VpnMode.XRAY)
-            primaryRecoveryError != null -> ConnState(error = primaryRecoveryError, errorMode = VpnMode.XRAY)
             // WDTT сам остановился (не по кнопке) — показываем причину из журнала туннеля
             prev.mode == VpnMode.WDTT && prev.phase != Phase.OFF && prev.phase != Phase.STOPPING ->
                 ConnState(

@@ -292,6 +292,8 @@ HTTP GET · рекомендуется	HTTP GET · recommended
 Откройте приложение и войдите в аккаунт	Open the app and sign in
 Обновите подписку в приложении	Refresh the subscription in the app
 Дождитесь завершения текущей операции	Wait for the current operation to finish
+Записывать отладку	Record debug logs
+Запись отладки включена. Для логов ядра переподключите VPN.	Debug recording is on. Reconnect the VPN to capture core logs.
 
 Закрыть программу	Quit
 Закрыть программу?	Quit the app?

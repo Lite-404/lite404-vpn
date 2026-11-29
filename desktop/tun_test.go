@@ -35,9 +35,32 @@ func TestTunRoutesKeepControlTrafficDirect(t *testing.T) {
 	if inbound["type"] != "tun" || inbound["auto_route"] != true {
 		t.Fatal("TUN inactive")
 	}
+	if inbound["stack"] != "mixed" {
+		t.Fatal("TUN must use system TCP and gVisor UDP")
+	}
+	dns := cfg["dns"].(map[string]any)["servers"].([]any)[0].(map[string]any)
+	if dns["detour"] != route["final"] {
+		t.Fatal("TUN DNS bypasses the VPN")
+	}
 }
 func TestTunRejectsArbitraryWorkerInput(t *testing.T) {
 	if _, err := buildTunConfig(tunJob{}); err == nil {
 		t.Fatal("invalid job accepted")
+	}
+}
+
+func TestTunBootstrapAvoidsPort53Interception(t *testing.T) {
+	raw, err := useTunBootstrapDNS([]byte(`{"dns":{"servers":[{"type":"udp","tag":"dns-direct","server":"1.1.1.1"},{"type":"udp","tag":"dns-remote","detour":"proxy"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg obj
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	servers := cfg["dns"].(map[string]any)["servers"].([]any)
+	direct, remote := servers[0].(map[string]any), servers[1].(map[string]any)
+	if direct["type"] != "https" || direct["server_port"] != float64(443) || direct["detour"] != nil || remote["detour"] != "proxy" {
+		t.Fatal("bootstrap must work before the proxied resolver")
 	}
 }

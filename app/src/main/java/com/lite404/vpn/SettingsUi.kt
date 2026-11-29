@@ -480,7 +480,7 @@ private fun JournalScreen(model: AppModel, dockClearance: Dp, onBack: () -> Unit
         SettingsTitle("Журнал", onBack)
         GlassSegments(listOf(tr("Основной VPN"), tr("Резервный VPN")), index, { index = it })
         Column(Modifier.fillMaxWidth().background(Card, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 5.dp)) {
-        PreferenceSwitch("Записывать журнал", enabled) {
+        PreferenceSwitch("Записывать отладку", enabled) {
             scope.launch {
                 val state = Connection.state.value
                 content = withContext(Dispatchers.IO) {
@@ -498,7 +498,7 @@ private fun JournalScreen(model: AppModel, dockClearance: Dp, onBack: () -> Unit
                 enabled = VpnJournal.enabled(ctx, mode)
             }
         }
-        Text(tr(if (enabled) "Идёт запись новых событий" else "Запись отключена"), color = if (enabled) Accent else Muted,
+        Text(tr(if (enabled) "Запись отладки включена. Для логов ядра переподключите VPN." else "Запись отключена"), color = if (enabled) Accent else Muted,
             fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp, bottom = 9.dp))
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
