@@ -92,6 +92,18 @@ func osName() string {
 // FetchConfig — запрос данных по токену. Сертификат сервера сверяется с отпечатком из токена
 // (как в Android-приложении), доверие к цепочке CA не требуется.
 func FetchConfig(t *Token, hwid string) (*AppConfig, []byte, error) {
+	body, err := requestApp(t, hwid, "/app/v1/config", []byte("{}"), 25*time.Second)
+	if err != nil {
+		return nil, nil, err
+	}
+	var c AppConfig
+	if err := json.Unmarshal(body, &c); err != nil {
+		return nil, nil, errors.New("сервер прислал непонятный ответ")
+	}
+	return &c, body, nil
+}
+
+func requestApp(t *Token, hwid, path string, payload []byte, timeout time.Duration) ([]byte, error) {
 	pin := func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 		if len(rawCerts) == 0 {
 			return errors.New("сервер не прислал сертификат")
@@ -110,32 +122,48 @@ func FetchConfig(t *Token, hwid string) (*AppConfig, []byte, error) {
 	err := errors.New("DNS не нашёл адрес сервера")
 	// 1) Имя через свой DNS (DoH по IP) → соединение на найденный IP, SNI и Host = имя
 	for _, ip := range resolveAPI(host) {
-		if resp, err = postConfig(&tok, hwid, tlsConf, &fallbackDial{addr: net.JoinHostPort(ip, apiPort)}); err == nil {
+		if resp, err = postApp(&tok, hwid, path, payload, timeout, tlsConf, &fallbackDial{addr: net.JoinHostPort(ip, apiPort)}); err == nil {
 			break
 		}
 	}
 	// 2) Свой DNS недоступен — через системный DNS
 	if err != nil {
-		resp, err = postConfig(&tok, hwid, tlsConf, nil)
+		resp, err = postApp(&tok, hwid, path, payload, timeout, tlsConf, nil)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("нет связи с сервером: %v", err)
+		return nil, fmt.Errorf("нет связи с сервером: %v", err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	switch {
-	case resp.StatusCode == 403:
-		return nil, nil, ErrBadToken
-	case resp.StatusCode == 429:
-		return nil, nil, errors.New("слишком часто — попробуйте через минуту")
-	case resp.StatusCode != 200:
-		return nil, nil, fmt.Errorf("сервер ответил %d", resp.StatusCode)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
 	}
-	var c AppConfig
-	if err := json.Unmarshal(body, &c); err != nil {
-		return nil, nil, errors.New("сервер прислал непонятный ответ")
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return body, nil
+	case http.StatusForbidden:
+		return nil, ErrBadToken
+	case http.StatusTooManyRequests:
+		return nil, errors.New("слишком часто — попробуйте через минуту")
+	default:
+		if path == "/app/v1/checkout" {
+			var status struct {
+				Error string `json:"error"`
+			}
+			if json.Unmarshal(body, &status) == nil {
+				switch status.Error {
+				case "price_changed":
+					return nil, errors.New("Цена изменилась. Обновите список.")
+				case "payment_pending":
+					return nil, errors.New("Есть незавершённый платёж")
+				case "purchase_unavailable":
+					return nil, errors.New("Этот вариант сейчас недоступен.")
+				}
+			}
+			return nil, errors.New("Не удалось открыть оплату. Попробуйте позже.")
+		}
+		return nil, fmt.Errorf("сервер ответил %d", resp.StatusCode)
 	}
-	return &c, body, nil
 }
 
 // API приложения всегда на порту 443. Старые токены выданы на IP старого сервера (88.151.114.227:2097) —
@@ -203,8 +231,8 @@ func (f *fallbackDial) dial(ctx context.Context, network, _ string) (net.Conn, e
 	return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, f.addr)
 }
 
-// postConfig — POST /app/v1/config; via != nil — соединение на заданный адрес вместо DNS.
-func postConfig(t *Token, hwid string, tlsConf *tls.Config, via *fallbackDial) (*http.Response, error) {
+// postApp выполняет закреплённый за сертификатом запрос; via != nil — соединение на заданный адрес вместо DNS.
+func postApp(t *Token, hwid, path string, payload []byte, timeout time.Duration, tlsConf *tls.Config, via *fallbackDial) (*http.Response, error) {
 	tr := &http.Transport{
 		Proxy:               nil, // напрямую, даже если включён системный прокси
 		TLSClientConfig:     tlsConf,
@@ -213,8 +241,14 @@ func postConfig(t *Token, hwid string, tlsConf *tls.Config, via *fallbackDial) (
 	if via != nil {
 		tr.DialContext = via.dial
 	}
-	client := &http.Client{Timeout: 25 * time.Second, Transport: tr}
-	req, _ := http.NewRequest("POST", "https://"+t.Addr+"/app/v1/config", bytes.NewReader([]byte("{}")))
+	client := &http.Client{
+		Timeout: timeout, Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequest("POST", "https://"+t.Addr+path, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
 	req.Header.Set("Authorization", "Bearer "+t.Key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-HWID", hwid)

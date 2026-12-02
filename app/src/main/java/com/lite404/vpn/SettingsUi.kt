@@ -169,6 +169,7 @@ private fun SettingsTitle(title: String, onBack: (() -> Unit)? = null) {
 
 @Composable
 private fun SubscriptionCard(model: AppModel, onLogout: () -> Unit) {
+    var purchase by remember { mutableStateOf<Boolean?>(null) }
     val color = Accent
     val shape = RoundedCornerShape(21.dp)
     val user = model.config?.user
@@ -190,13 +191,28 @@ private fun SubscriptionCard(model: AppModel, onLogout: () -> Unit) {
             }
         }
         Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                user?.let {
+                    val (label, tint) = subscriptionExpiry(it)
+                    Text(label, fontSize = 13.sp, color = tint)
+                }
+            }
+            FilledTonalButton(onClick = { purchase = true }, enabled = model.token != null,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = color.copy(alpha = .14f), contentColor = color)) {
+                Text(tr("Продлить"))
+            }
+        }
         user?.let {
-            val (label, tint) = subscriptionExpiry(it)
-            Text(label, fontSize = 13.sp, color = tint)
             if (it.queuedPeriods > 0) Text(tr("Текущий период до %s",
                 java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.US).format(java.util.Date(it.expiresAt))),
                 fontSize = 12.sp, color = Muted)
             if (it.devicesLimit > 0) Text(tr("Устройства") + " · " + tr("%s из %s", it.devices, it.devicesLimit), fontSize = 12.sp, color = Muted)
+        }
+        TextButton(onClick = { purchase = false }, enabled = model.token != null) {
+            Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(tr("Доп. пакеты"))
         }
         TextButton(onClick = onLogout, modifier = Modifier.align(Alignment.End)) {
             Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = Danger, modifier = Modifier.size(18.dp))
@@ -204,6 +220,7 @@ private fun SubscriptionCard(model: AppModel, onLogout: () -> Unit) {
             Text(tr("Выйти"), color = Danger)
         }
     }
+    purchase?.let { renew -> CheckoutDialog(model, renew) { purchase = null } }
 }
 
 @Composable
@@ -508,10 +525,30 @@ private fun JournalScreen(model: AppModel, dockClearance: Dp, onBack: () -> Unit
             }
             JournalAction("Очистить", "Clear", content.isNotBlank(), Modifier.weight(1f)) { confirmClear = true }
             JournalAction("Отправить", "Share", content.isNotBlank(), Modifier.weight(1f)) {
-                val share = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Lite 404 · " + tr("Журнал"))
-                    .putExtra(Intent.EXTRA_TEXT, content)
-                ctx.startActivity(Intent.createChooser(share, tr("Отправить журнал")))
+                val snapshot = content
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.IO) {
+                            val directory = java.io.File(ctx.cacheDir, "journal-share")
+                            directory.mkdirs()
+                            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                            directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+                            val file = java.io.File.createTempFile("Lite404-${mode.name.lowercase()}-", ".txt", directory)
+                            file.writeText(snapshot)
+                            androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", file)
+                        }
+                        val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_SUBJECT, "Lite 404 · " + tr("Журнал"))
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .apply { clipData = ClipData.newRawUri("Lite404 journal", uri) }
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        ctx.startActivity(Intent.createChooser(share, tr("Отправить журнал")))
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        model.notify(tr("Не удалось отправить журнал"), ToastKind.Error)
+                    }
+                }
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(17.dp)).background(Card).padding(13.dp)) {

@@ -96,6 +96,30 @@ internal fun SettingsSymbol(kind: String, color: Color, modifier: Modifier = Mod
         fun line(x: Float, y: Float, xx: Float, yy: Float) =
             drawLine(color, point(x, y), point(xx, yy), stroke.width, StrokeCap.Round)
         when (kind) {
+            "Calendar", "Devices", "Bank" -> {
+                drawRoundRect(color, point(3f, 5f), Size(18f * u, 14f * u),
+                    androidx.compose.ui.geometry.CornerRadius(2f * u), style = stroke)
+                when (kind) {
+                    "Calendar" -> { line(3f, 10f, 21f, 10f); line(8f, 3f, 8f, 7f); line(16f, 3f, 16f, 7f) }
+                    "Devices" -> line(9f, 22f, 15f, 22f)
+                    "Bank" -> { line(3f, 10f, 21f, 10f); line(6f, 15f, 10f, 15f) }
+                }
+            }
+            "Traffic" -> {
+                line(7f, 4f, 7f, 18f); line(3f, 14f, 7f, 18f); line(11f, 14f, 7f, 18f)
+                line(17f, 20f, 17f, 6f); line(13f, 10f, 17f, 6f); line(21f, 10f, 17f, 6f)
+            }
+            "Crypto" -> {
+                drawCircle(color, 9f * u, style = stroke)
+                line(12f, 6f, 16f, 12f); line(16f, 12f, 12f, 18f)
+                line(12f, 18f, 8f, 12f); line(8f, 12f, 12f, 6f)
+            }
+            "Stars" -> {
+                val points = listOf(12f to 2f, 15f to 9f, 22f to 10f, 17f to 15f, 18f to 22f,
+                    12f to 18f, 6f to 22f, 7f to 15f, 2f to 10f, 9f to 9f)
+                points.zipWithNext().forEach { (from, to) -> line(from.first, from.second, to.first, to.second) }
+                line(9f, 9f, 12f, 2f)
+            }
             "Copy" -> {
                 drawRoundRect(color, point(8f, 7f), Size(12f * u, 14f * u), androidx.compose.ui.geometry.CornerRadius(2f * u), style = stroke)
                 line(4f, 16f, 4f, 3f)

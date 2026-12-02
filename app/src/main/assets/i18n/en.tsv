@@ -294,3 +294,45 @@ HTTP GET · рекомендуется	HTTP GET · recommended
 Дождитесь завершения текущей операции	Wait for the current operation to finish
 Записывать отладку	Record debug logs
 Запись отладки включена. Для логов ядра переподключите VPN.	Debug recording is on. Reconnect the VPN to capture core logs.
+Не удалось отправить журнал	Could not share the journal
+Продлить подписку	Renew subscription
+Открываем оплату…	Opening checkout…
+Telegram Stars	Telegram Stars
+СБП	SBP
+Криптовалюта	Cryptocurrency
+30 дней. Сумма и комиссия будут показаны на странице Platega.	30 days. Platega will show the total and fees before payment.
+Есть незавершённый платёж. Проверьте его перед повторной оплатой.	You have a pending payment. Check it before paying again.
+Продление для этой подписки сейчас недоступно.	This subscription cannot be renewed right now.
+Не удалось открыть оплату. Попробуйте позже.	Could not open checkout. Try again later.
+Продлить	Renew
+Доп. пакеты	Add-ons
+Срок	Duration
+30 дней	30 days
+500 ГБ	500 GB
+5 устройств	5 devices
+Не удалось загрузить цены	Could not load prices
+Цена изменилась. Обновите список.	The price changed. Refresh the list.
+Этот вариант сейчас недоступен.	This option is currently unavailable.
+Доп. пакет действует до конца текущего периода.	The add-on lasts until the end of the current period.
+Доп. пакеты сейчас недоступны.	Add-ons are currently unavailable.
+Подписка и доп. пакет	Subscription and add-on
+Выберите пакет	Choose an add-on
+Способ оплаты	Payment method
+Без доп. пакета	No add-on
+Безлимит устройств	Unlimited devices
++%s устройств	+%s devices
++1 ТБ	+1 TB
++%s ГБ	+%s GB
+Итог с комиссией показан на странице Platega.	Platega shows the final total, including any fee.
+Продлить через Telegram Stars	Renew with Telegram Stars
+Трафик (ГБ)	Traffic (GB)
+Пропустить	Skip
+Итого	Total
+∞ устройств	Unlimited devices
++1 устройство	+1 device
+Без пакета	No add-on
+Есть незавершённый платёж	You have a pending payment
+Устройства и трафик	Devices and traffic
+Трафик недоступен	Traffic unavailable
+Устройства: %s	Devices: %s
+Трафик: %s	Traffic: %s

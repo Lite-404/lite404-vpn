@@ -662,6 +662,7 @@ func (a *App) handler() http.Handler {
 	mux.HandleFunc("POST /api/refresh", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, a.refresh(), nil)
 	})
+	mux.HandleFunc("POST /api/checkout", a.handleCheckout)
 	mux.HandleFunc("POST /api/connect", func(w http.ResponseWriter, r *http.Request) {
 		m := body(r)
 		var err error

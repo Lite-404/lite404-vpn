@@ -88,7 +88,44 @@ object AppApi {
         Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
 
     /** Запрос данных по токену. Сертификат сервера сверяется с отпечатком из токена. */
-    fun fetch(ctx: Context, token: Token): String {
+    fun fetch(ctx: Context, token: Token): String =
+        request(ctx, token, "/app/v1/config", JSONObject())
+
+    fun checkoutCatalog(ctx: Context, token: Token): CheckoutCatalog {
+        val result = JSONObject(request(ctx, token, "/app/v1/checkout", JSONObject().put("method", "catalog")))
+        fun options(key: String) = result.getJSONArray(key).let { array ->
+            List(array.length()) { index ->
+                val row = array.getJSONObject(index)
+                CheckoutOption(row.getString("sku"), row.getLong("rub"), row.getInt("devices"), row.getLong("gb"), row.getLong("units"))
+            }
+        }
+        val methods = result.getJSONArray("methods")
+        val prices = result.getJSONArray("traffic_prices")
+        val limits = result.getJSONObject("limits")
+        return CheckoutCatalog(
+            options("renew"), options("addons"), List(methods.length()) { methods.getString(it) },
+            List(prices.length()) { index ->
+                prices.getJSONArray(index).let { TrafficPrice(it.getLong(0), it.getLong(1)) }
+            },
+            result.getString("rub_rate").toBigDecimal(),
+            limits.getLong("renew"), limits.getLong("addons"),
+            result.getInt("current_devices"), result.getLong("current_gb")
+        )
+    }
+
+    fun checkout(ctx: Context, token: Token, method: String, base: Boolean, option: CheckoutOption): String {
+        require(method in setOf("sbp", "crypto"))
+        val data = JSONObject().put("method", method).put("base", base)
+            .put("sku", option.sku).put("expected_rub", option.rub)
+        val result = JSONObject(request(ctx, token, "/app/v1/checkout", data))
+        check(result.optBoolean("ok"))
+        val url = result.getString("url")
+        val uri = java.net.URI(url)
+        check(uri.scheme == "https" && uri.host != null && uri.userInfo == null)
+        return url
+    }
+
+    private fun request(ctx: Context, token: Token, path: String, data: JSONObject): String {
         val tm = object : X509TrustManager {
             override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
             override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
@@ -109,20 +146,21 @@ object AppApi {
             "User-Agent" to "Lite404VPN/${BuildConfig.VERSION_NAME} (Android)",
             "Content-Type" to "application/json"
         )
-        val payload = "{}".toByteArray()
+        val payload = data.toString().toByteArray()
+        val timeout = if (path == "/app/v1/checkout") 45_000 else 20_000
         val host = DirectHttps.apiHost(token.addr)
         val port = DirectHttps.API_PORT
         val failures = mutableListOf<Throwable>()
         var res: Pair<Int, String>? = null
         // 1) Имя через свой DNS (DoH) → соединение на найденный IP, SNI и Host = имя
         for (ip in DirectHttps.resolve(host)) {
-            res = runCatching { DirectHttps.post(ssl, ip, port, host, PATH, headers, payload, 10000, 20000) }
+            res = runCatching { DirectHttps.post(ssl, ip, port, host, path, headers, payload, 10000, timeout) }
                 .onFailure { failures += it }.getOrNull()
             if (res != null) break
         }
         // 2) Свой DNS недоступен — через системный DNS
         val (code, body) = res ?: try {
-            post(ssl, "$host:$port", headers, payload)
+            post(ssl, "$host:$port", path, headers, payload, timeout)
         } catch (e: java.io.IOException) {
             failures.forEach { e.addSuppressed(it) }
             throw e
@@ -136,15 +174,14 @@ object AppApi {
         return body
     }
 
-    private const val PATH = "/app/v1/config"
-
     /** Обычный путь: по имени из токена, через системный DNS. */
-    private fun post(ssl: SSLContext, addr: String, headers: Map<String, String>, payload: ByteArray): Pair<Int, String> {
-        val c = URL("https://$addr$PATH").openConnection() as HttpsURLConnection
+    private fun post(ssl: SSLContext, addr: String, path: String, headers: Map<String, String>, payload: ByteArray, timeout: Int): Pair<Int, String> {
+        val c = URL("https://$addr$path").openConnection() as HttpsURLConnection
         c.sslSocketFactory = ssl.socketFactory
         c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // доверие — по отпечатку
         c.connectTimeout = 10000
-        c.readTimeout = 20000
+        c.readTimeout = timeout
+        c.instanceFollowRedirects = false
         c.requestMethod = "POST"
         c.doOutput = true
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
